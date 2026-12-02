@@ -55,7 +55,7 @@ def test_reply_uses_mocked_gemini_and_persists_conversation(tmp_path):
     ]
     request = client.models.requests[0]
     assert "Asistente personal" in request["config"].system_instruction
-    assert request["model"] == "gemini-2.5-flash"
+    assert request["model"] == "gemini-3.5-flash-lite"
 
 
 def test_empty_message_is_rejected_without_api_call(tmp_path):
