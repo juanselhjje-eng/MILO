@@ -48,6 +48,34 @@ destructivos también fuerzan aprobación. La cámara y la detección por gestos
 desactivadas; clic y cambio de ventana por gesto requieren habilitación expresa además
 de la aprobación del PCControl.
 
+### Activar seguimiento de gestos desde código local
+
+La cámara no se abre por las herramientas del modelo. Para iniciar seguimiento, el usuario
+debe activar expresamente la cámara y el tracker desde el proceso local:
+
+```python
+from modules.camera_gestures import CameraGestures
+from modules.pc_control import PCControl
+
+def approve(action, details):
+    answer = input(f"¿Autorizar {action} {details}? [y/N]: ")
+    return answer.strip().lower() in {"y", "yes", "s", "si", "sí"}
+
+pc = PCControl(approval_callback=approve)
+pc.resume()  # decisión explícita del operador local
+gestures = CameraGestures(control=pc, allow_click=True)
+gestures.enable()  # opt-in explícito para activar el seguimiento
+try:
+    report = gestures.run_realtime(duration_seconds=30, max_frames=900)
+finally:
+    gestures.stop()
+    pc.pause()
+```
+
+El ejemplo ejecuta un ciclo acotado, no un daemon infinito. El movimiento solo funciona
+mientras PCControl esté reanudado; los clics por pinza continúan solicitando aprobación.
+Para cambiar ventanas se debe establecer además `allow_window_switch=True`.
+
 El agente SysAdmin tiene herramientas Gemini nativas para estado, análisis visual,
 movimiento, clic, escritura, hotkeys, scroll y pausa. Todas operan en el equipo donde
 corre MILO, no sobre un ordenador remoto. La automatización local no es un sandbox OS:

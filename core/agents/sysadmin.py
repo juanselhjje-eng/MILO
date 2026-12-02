@@ -40,7 +40,7 @@ NATIVE_PC_TOOLS = [{
             "x": {"type": "integer", "minimum": 0, "maximum": 1000},
             "y": {"type": "integer", "minimum": 0, "maximum": 1000},
         }, ["x", "y"]),
-        _declaration("pc_type_text", "Escribe texto en el control actualmente enfocado (no pulsa Enter).", {
+        _declaration("pc_type_text", "Escribe texto en el control actualmente enfocado (no pulsa Enter); requiere aprobación humana.", {
             "text": {"type": "string", "maxLength": 5000},
         }, ["text"]),
         _declaration("pc_press_hotkey", "Pulsa una combinación de teclas; requiere aprobación humana.", {
@@ -79,7 +79,7 @@ class SysAdminAgent(BaseSubAgent):
                 "Prioriza acciones reversibles. El control local inicia pausado: si está "
                 "pausado, informa que el usuario debe ejecutar /pc-resume en la consola. "
                 "Nunca intentes quitar la pausa desde una herramienta. Los clics y hotkeys "
-                "requieren aprobación humana por tratarse de acciones dependientes del contexto. "
+                "requieren aprobación humana por tratarse de acciones dependientes del contexto. La escritura de texto también exige aprobación. "
                 "No captures pantalla/cámara salvo que la tarea lo solicite. La cámara y sus "
                 "gestos empiezan desactivados. No afirmes haber visto o cambiado algo sin "
                 "recibir una respuesta exitosa de la herramienta."
