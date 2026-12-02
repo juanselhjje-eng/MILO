@@ -51,7 +51,7 @@ class Brain:
         else:
             # Dependency injection makes tests fully offline and avoids real token use.
             self.client = client
-        self.model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+        self.model = model or os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
         self.memory = memory if memory is not None else Memory()
         self.skills_loader = skills_loader if skills_loader is not None else SkillsLoader()
         self.tool_approval = tool_approval
