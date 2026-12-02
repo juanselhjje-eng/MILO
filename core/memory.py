@@ -18,9 +18,10 @@ class Memory:
     """Lightweight SQLite store with explicit connection cleanup."""
 
     def __init__(self, db_path: str | Path | None = None) -> None:
-        configured = str(db_path if db_path is not None else os.getenv(
-            "MILO_DB_PATH", "data/milo.sqlite3"
-        ))
+        configured = str(
+            db_path if db_path is not None
+            else (os.getenv("MILO_DB_PATH") or "data/milo.sqlite3")
+        )
         self.db_path = Path(configured).expanduser()
         self._use_uri = configured == ":memory:"
         self._keeper: sqlite3.Connection | None = None
