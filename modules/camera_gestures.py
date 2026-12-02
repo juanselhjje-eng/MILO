@@ -20,7 +20,7 @@ class CameraGestures:
                  max_frame_width: int = 640) -> None:
         if camera_index < 0 or not 0.01 <= pinch_threshold <= 0.2:
             raise ValueError("invalid camera index or pinch threshold")
-        self.control, self.brain = control, brain
+        self.control = control
         self.camera_index = camera_index
         self.allow_click, self.allow_window_switch = bool(allow_click), bool(allow_window_switch)
         self.pinch_threshold, self.max_frame_width = pinch_threshold, max_frame_width
@@ -166,9 +166,10 @@ class CameraGestures:
                       prompt: str = "Describe la escena y los objetos visibles de forma concisa.") -> str:
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 4000:
             raise ValueError("prompt must contain between 1 and 4000 characters")
-        source = self.read_frame() if frame is None else frame
-        cv2, _ = self._load_backends()
+        owns_camera = frame is None and self._capture is None
         try:
+            source = self.read_frame() if frame is None else frame
+            cv2, _ = self._load_backends()
             from PIL import Image
             from google.genai import types
             image = Image.fromarray(cv2.cvtColor(source, cv2.COLOR_BGR2RGB))
@@ -177,9 +178,14 @@ class CameraGestures:
             image.save(data, format="JPEG", quality=70, optimize=True)
             response = client.models.generate_content(model=model, contents=[
                 prompt.strip(), types.Part.from_bytes(data=data.getvalue(), mime_type="image/jpeg")])
+            return (getattr(response, "text", None) or "").strip()
+        except CameraUnavailable:
+            raise
         except Exception as exc:
             raise CameraUnavailable(f"Gemini scene analysis failed: {type(exc).__name__}: {exc}") from exc
-        return (getattr(response, "text", None) or "").strip()
+        finally:
+            if owns_camera:
+                self.stop()
 
     def analyze_keyframes(self, client: Any, model: str, prompt: str, *,
                           frames: int = 2, interval_seconds: float = 1.0) -> list[str]:

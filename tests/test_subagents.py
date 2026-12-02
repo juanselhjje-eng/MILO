@@ -178,3 +178,31 @@ def test_agent_tool_rounds_are_bounded_and_cannot_loop_forever(tmp_path):
         agent.run("Investiga con la herramienta")
     assert len(client.models.requests) == 2
     assert approvals == ["research_probe"]
+
+
+def test_sysadmin_native_tools_are_offered_to_gemini_and_dispatched(tmp_path):
+    tool_response = SimpleNamespace(
+        text=None,
+        function_calls=[SimpleNamespace(name="pc_status", args={})],
+        candidates=[SimpleNamespace(content=types.Content(
+            role="model",
+            parts=[types.Part.from_function_call(name="pc_status", args={})],
+        ))],
+    )
+    brain, client = make_brain(
+        tmp_path,
+        [tool_response, SimpleNamespace(text="Control local pausado.", function_calls=None)],
+    )
+    agent = SysAdminAgent(brain)
+    agent.pc_control.status = lambda: {"paused": True, "available": False}
+
+    assert agent.run("Consulta el estado del control local") == "Control local pausado."
+    request = client.models.requests[0]
+    declarations = request["config"].tools[0].function_declarations
+    assert any(item.name == "pc_status" for item in declarations)
+    tool_message = client.models.requests[1]["contents"][-1]
+    assert tool_message.role == "tool"
+    assert tool_message.parts[0].function_response.response == {
+        "paused": True, "available": False
+    }
+    assert not hasattr(agent, "brain")

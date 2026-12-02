@@ -66,7 +66,7 @@ class SysAdminAgent(BaseSubAgent):
                  camera_gestures: CameraGestures | None = None, **kwargs: Any) -> None:
         self.pc_control = pc_control or PCControl(approval_callback=brain.tool_approval)
         self.screen_vision = screen_vision or ScreenVision()
-        self.camera_gestures = camera_gestures or CameraGestures(control=self.pc_control, brain=brain)
+        self.camera_gestures = camera_gestures or CameraGestures(control=self.pc_control)
         # Keep only the narrow SDK handles needed for visual analysis, not Brain itself.
         self._gemini_client = brain.client
         self._gemini_model = brain.model

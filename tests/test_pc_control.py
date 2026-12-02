@@ -8,7 +8,7 @@ class FakePyAutoGUI(ModuleType):
     def __init__(self):
         super().__init__("pyautogui")
         self.calls, self.FAILSAFE, self.PAUSE = [], False, 0
-        self.FailSafeException = type("FailSafeException", (Exception,), ())
+        self.FailSafeException = type("FailSafeException", (Exception,), {})
     def size(self): return (1920, 1080)
     def moveTo(self, *a, **k): self.calls.append(("moveTo", a, k))
     def click(self, *a, **k): self.calls.append(("click", a, k))
