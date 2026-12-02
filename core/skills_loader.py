@@ -146,7 +146,18 @@ class SkillsLoader:
 
     def gemini_tools(self, skills: list[Skill] | None = None) -> list[dict[str, Any]]:
         available = skills if skills is not None else self.load()
-        declarations = [skill.tool for skill in available if skill.tool is not None]
+        # The official google-genai SDK models current function schemas through
+        # parameters_json_schema. Manifests retain the simple "parameters" key
+        # so external skill authors can write ordinary JSON Schema.
+        declarations = [
+            {
+                "name": skill.tool["name"],
+                "description": skill.tool["description"],
+                "parameters_json_schema": skill.tool["parameters"],
+            }
+            for skill in available
+            if skill.tool is not None
+        ]
         return [{"function_declarations": declarations}] if declarations else []
 
     def execute_tool(
