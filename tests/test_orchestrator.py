@@ -157,6 +157,10 @@ def test_parallel_execution_is_available_and_preserves_plan_order(tmp_path):
                 "researcher": "Resultado research",
                 "coder": "Resultado coder",
             }),
+            response_by_agent({
+                "researcher": "Resultado research",
+                "coder": "Resultado coder",
+            }),
             response("Informe conjunto"),
         ],
         parallel=True,
