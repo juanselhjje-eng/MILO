@@ -55,7 +55,7 @@ Ejemplo de manifiesto:
 El cargador expone estas declaraciones a Gemini Function Calling y ofrece ejecución
 explícita del script con argumentos JSON por stdin, tiempo límite y sin shell.
 Los scripts externos son código no confiable: revísalos antes de habilitarlos.
-La ejecución no está conectada automáticamente al ciclo conversacional.
+En el ciclo conversacional, una herramienta solo se ejecuta si hay un aprobador interactivo configurado y el usuario autoriza esa invocación. Esto no convierte los scripts en un sandbox del sistema operativo.
 
 ## Memoria
 
