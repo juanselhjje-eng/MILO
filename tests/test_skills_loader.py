@@ -39,7 +39,9 @@ def test_python_scripts_need_manifest_and_manifest_is_not_a_skill(tmp_path):
     loaded = loader.load()
     assert len(loaded) == 1
     assert loaded[0].tool["name"] == "unsafe_tool"
-    assert loader.gemini_tools(loaded)[0]["function_declarations"][0]["name"] == "unsafe_tool"
+    declaration = loader.gemini_tools(loaded)[0]["function_declarations"][0]
+    assert declaration["name"] == "unsafe_tool"
+    assert declaration["parameters_json_schema"]["properties"]["value"]["type"] == "integer"
 
 
 def test_duplicate_tool_names_are_disabled(tmp_path):
