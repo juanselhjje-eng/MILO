@@ -1,4 +1,5 @@
-"""MILO visual identity constants for the upcoming desktop UI."""
+"""MILO visual identity: exact shared tokens for all future UI surfaces."""
+
 BACKGROUND = "#050505"
 NEON_PURPLE = "#A020F0"
 LIGHT_VIOLET = "#D05BFF"
