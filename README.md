@@ -5,7 +5,7 @@ carga de skills externas y consola interactiva.
 
 ## Requisitos
 
-- Python 3.10+
+- Python 3.10+ (SDK oficial `google-genai` fijado a la rama 2.x para evitar los cambios incompatibles de la versión mayor 3).
 - Una API key de Google AI Studio para Gemini.
 - No se requiere infraestructura de pago ni servicios adicionales.
 
@@ -84,5 +84,7 @@ main.py     consola interactiva
 ```
 
 El único motor de IA integrado es Gemini mediante el SDK oficial `google-genai`.
-La disponibilidad y límites del nivel gratuito dependen de la cuenta, la región y
-el modelo vigente de Google.
+El modelo predeterminado es `gemini-3.8-flash`, listado por Google con nivel gratuito
+de entrada y salida para solicitudes estándar y diseñado para agentes autónomos.
+Las cuotas y la disponibilidad dependen de región y cuenta; revisa la
+[tabla oficial de precios](https://ai.google.dev/gemini-api/docs/pricing).
