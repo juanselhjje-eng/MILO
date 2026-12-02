@@ -73,6 +73,7 @@ def test_memory_view_is_read_only_and_shared(tmp_path):
     assert agent.memory.recall("project")[0]["value"] == "subagentes"
     assert not hasattr(agent.memory, "add_message")
     assert not hasattr(agent.memory, "remember")
+    assert not hasattr(agent, "brain")
 
 
 def test_each_agent_filters_skills_by_specialty(tmp_path):

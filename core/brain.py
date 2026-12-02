@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -57,16 +58,24 @@ class Brain:
         self.tool_approval = tool_approval
         self.max_tool_rounds = max_tool_rounds
         self._skills: list[Skill] | None = None
+        self._skills_lock = threading.RLock()
 
     @property
     def skills(self) -> list[Skill]:
-        if self._skills is None:
-            self._skills = self.skills_loader.load()
-        return self._skills
+        with self._skills_lock:
+            if self._skills is None:
+                self._skills = self.skills_loader.load()
+            return list(self._skills)
+
+    def get_skills(self) -> list[Skill]:
+        """Return a detached skill list for consumers such as specialist agents."""
+        return self.skills
 
     def refresh_skills(self) -> int:
-        self._skills = self.skills_loader.load()
-        return len(self._skills)
+        refreshed = self.skills_loader.load()
+        with self._skills_lock:
+            self._skills = refreshed
+            return len(self._skills)
 
     def _context(self) -> str:
         records = self.memory.recall()

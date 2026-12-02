@@ -46,7 +46,12 @@ class BaseSubAgent:
             raise ValueError("max_tool_rounds cannot be negative")
         if max_tool_calls < 1:
             raise ValueError("max_tool_calls must be positive")
-        self.brain = brain
+        # Keep only narrow capabilities; never retain the full Brain object on
+        # the agent surface. Shared memory is exposed separately through ReadOnlyMemory.
+        self._generate_with_context = brain.generate_with_context
+        self._execute_approved_skill = brain.execute_approved_skill
+        self._skills_loader = brain.skills_loader
+        self._skills_provider = brain.get_skills
         self.agent_id = agent_id
         self.display_name = display_name
         self.specialty = specialty
@@ -77,7 +82,7 @@ class BaseSubAgent:
 
     def select_relevant_skills(self, skills: list[Skill] | None = None) -> list[Skill]:
         """Use deterministic lexical matching; no planner/API call is spent on filtering."""
-        available = self.brain.skills if skills is None else skills
+        available = self._skills_provider() if skills is None else skills
         selected: list[Skill] = []
         for skill in available:
             description = f"{skill.name} {skill.path} {skill.instructions}"
@@ -90,12 +95,12 @@ class BaseSubAgent:
             return dict(self._activity)
 
     def _memory_context(self) -> str:
-        remembered = self.memory.recall()
+        remembered = self.memory.recall()[-30:]
         if not remembered:
             saved_context = "No hay proyectos, preferencias ni hechos guardados."
         else:
             saved_context = "\n".join(
-                f"- [{item['category']}] {item['key']}: {item['value']}"
+                f"- [{item['category']}] {item['key'][:100]}: {item['value'][:500]}"
                 for item in remembered
             )
         recent = self.memory.get_history(limit=8)
@@ -108,7 +113,7 @@ class BaseSubAgent:
         )
 
     def _system_instruction(self, skills: list[Skill]) -> str:
-        skill_context = self.brain.skills_loader.system_instructions(skills)
+        skill_context = self._skills_loader.system_instructions(skills)
         return (
             "Eres un subagente especializado de MILO. Ejecuta únicamente la subtarea "
             "asignada; no intentes delegar ni crear otros agentes. Devuelve hallazgos "
@@ -155,7 +160,7 @@ class BaseSubAgent:
         for round_number in range(self.max_tool_rounds + 1):
             with self._lock:
                 self._activity["api_calls"] += 1
-            response = self.brain.generate_with_context(
+            response = self._generate_with_context(
                 history,
                 system_instruction,
                 skills=skills,
@@ -175,7 +180,7 @@ class BaseSubAgent:
                 if executed_calls > self.max_tool_calls:
                     result = {"error": "Se alcanzó el límite de herramientas de esta subtarea."}
                 else:
-                    result = self.brain.execute_approved_skill(
+                    result = self._execute_approved_skill(
                         str(getattr(function_call, "name", "") or ""),
                         getattr(function_call, "args", None) or {},
                         skills=skills,
