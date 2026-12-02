@@ -79,11 +79,13 @@ class Brain:
             return len(self._skills)
 
     def _context(self) -> str:
-        records = self.memory.recall()
+        # Keep planner prompts bounded even when the user's memory grows over time.
+        records = self.memory.recall()[-40:]
         if not records:
             return "No saved user memories."
-        return "Saved user context (projects/preferences/facts):\n" + "\n".join(
-            f"- [{item['category']}] {item['key']}: {item['value']}" for item in records
+        return "Saved user context (projects/preferences/facts):\\n" + "\\n".join(
+            f"- [{item['category']}] {item['key'][:100]}: {item['value'][:500]}"
+            for item in records
         )
 
     def _contents(self) -> list[types.Content]:
