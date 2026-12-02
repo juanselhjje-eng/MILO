@@ -56,6 +56,7 @@ class Brain:
         self.memory = memory if memory is not None else Memory()
         self.skills_loader = skills_loader if skills_loader is not None else SkillsLoader()
         self.tool_approval = tool_approval
+        self._approval_lock = threading.Lock()
         self.max_tool_rounds = max_tool_rounds
         self._skills: list[Skill] | None = None
         self._skills_lock = threading.RLock()
@@ -180,7 +181,10 @@ class Brain:
         if self.tool_approval is None:
             return {"error": "Ejecución no autorizada: no hay un aprobador interactivo configurado."}
         try:
-            approved = self.tool_approval(name, arguments)
+            # Parallel agents may request tool approval simultaneously. Serialize
+            # prompts so console input cannot be consumed by the wrong invocation.
+            with self._approval_lock:
+                approved = self.tool_approval(name, arguments)
         except Exception as exc:
             return {"error": f"No se pudo solicitar autorización: {type(exc).__name__}."}
         if not approved:

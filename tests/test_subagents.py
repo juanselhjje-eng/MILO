@@ -9,7 +9,9 @@ from core.agents import (
     ResearcherAgent,
     SysAdminAgent,
 )
-from core.brain import Brain
+import pytest
+
+from core.brain import Brain, GeminiRequestError
 from core.memory import Memory
 from core.skills_loader import SkillsLoader
 
@@ -142,3 +144,37 @@ def test_agent_script_execution_requires_brain_approval(tmp_path):
     assert agent.run("Haz una búsqueda documental") == "No se ejecutó la herramienta."
     assert approvals == [("research_lookup", {})]
     assert not marker.exists()
+
+
+
+def test_agent_tool_rounds_are_bounded_and_cannot_loop_forever(tmp_path):
+    skills = tmp_path / "skills"
+    skills.mkdir(exist_ok=True)
+    script = skills / "research_probe.py"
+    script.write_text("print('unused')", encoding="utf-8")
+    (skills / "research_probe.tool.json").write_text(
+        '{"name":"research_probe","description":"Research probe",'
+        '"parameters":{"type":"object","properties":{}}}',
+        encoding="utf-8",
+    )
+    call = SimpleNamespace(name="research_probe", args={})
+    tool_response = SimpleNamespace(
+        text=None,
+        function_calls=[call],
+        candidates=[SimpleNamespace(content=types.Content(
+            role="model",
+            parts=[types.Part.from_function_call(name="research_probe", args={})],
+        ))],
+    )
+    approvals = []
+    brain, client = make_brain(
+        tmp_path,
+        [tool_response, tool_response],
+        approval=lambda name, args: approvals.append(name) or False,
+    )
+    agent = ResearcherAgent(brain, max_tool_rounds=1)
+
+    with pytest.raises(GeminiRequestError, match="límite de rondas"):
+        agent.run("Investiga con la herramienta")
+    assert len(client.models.requests) == 2
+    assert approvals == ["research_probe"]
