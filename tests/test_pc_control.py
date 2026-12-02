@@ -54,7 +54,7 @@ def test_click_requires_approval(monkeypatch):
 
 def test_pause_kill_switch_blocks_future_actions(monkeypatch):
     fake = backend(monkeypatch)
-    pc = PCControl()
+    pc = PCControl(approval_callback=lambda action, args: True)
     with pytest.raises(PCControlError, match="paused"):
         pc.type_text("hi")
     pc.resume()
@@ -83,3 +83,24 @@ def test_coordinate_and_scroll_validation(monkeypatch):
         pc.move_to(1001, 0)
     with pytest.raises(ValueError):
         pc.scroll(1001)
+
+
+def test_text_entry_requires_human_approval(monkeypatch):
+    fake = backend(monkeypatch)
+    pc = PCControl()
+    pc.resume()
+    assert pc.type_text("sudo reboot")["status"] == "denied"
+    assert fake.calls == []
+    pc.approval_callback = lambda action, args: True
+    assert pc.type_text("safe text")["ok"]
+    assert fake.calls[-1][0] == "write"
+
+
+def test_double_right_click_and_scroll_actions(monkeypatch):
+    fake = backend(monkeypatch)
+    pc = PCControl(approval_callback=lambda action, args: True)
+    pc.resume()
+    assert pc.double_click(100, 200)["ok"]
+    assert pc.right_click(300, 400)["ok"]
+    assert pc.scroll(5, x=500, y=500)["ok"]
+    assert [call[0] for call in fake.calls] == ["doubleClick", "rightClick", "moveTo", "scroll"]

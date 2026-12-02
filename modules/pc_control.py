@@ -170,13 +170,15 @@ class PCControl:
         return self._run("right_click", {"x": x, "y": y, "button": "right"}, act,
                          requires_approval=requires_approval)
 
-    def type_text(self, text: str, *, interval: float = 0.0) -> dict[str, Any]:
+    def type_text(self, text: str, *, interval: float = 0.0,
+                  requires_approval: bool = True) -> dict[str, Any]:
         if not isinstance(text, str) or len(text) > 5000:
             raise ValueError("text must be a string of at most 5000 characters")
         if not 0 <= interval <= 1:
             raise ValueError("interval must be between 0 and 1 seconds")
         return self._run("type_text", {"length": len(text), "interval": interval},
-                         lambda backend: backend.write(text, interval=interval))
+                         lambda backend: backend.write(text, interval=interval),
+                         requires_approval=requires_approval)
 
     def press_hotkey(self, keys: str | list[str] | tuple[str, ...], *,
                      requires_approval: bool = True) -> dict[str, Any]:

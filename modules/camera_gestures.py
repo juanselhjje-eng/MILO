@@ -14,7 +14,7 @@ class CameraUnavailable(RuntimeError):
 
 class CameraGestures:
     """Track one hand; pointer, pinch-click, and window-switch are separately opt-in."""
-    def __init__(self, *, control: Any | None = None, brain: Any | None = None,
+    def __init__(self, *, control: Any | None = None,
                  camera_index: int = 0, allow_click: bool = False,
                  allow_window_switch: bool = False, pinch_threshold: float = 0.055,
                  max_frame_width: int = 640) -> None:
@@ -161,6 +161,39 @@ class CameraGestures:
                 except Exception as exc: actions.append({"ok": False, "action": "press_hotkey", "error": str(exc)})
         self._last_gesture = gesture
         return {"hands": 1, "gesture": gesture, "cursor": cursor, "actions": actions}
+
+    def run_realtime(self, *, duration_seconds: float = 30.0,
+                     max_frames: int = 900, frame_interval: float = 0.03,
+                     on_update: Any | None = None) -> dict[str, Any]:
+        """Run a bounded webcam tracking loop; call enable() explicitly before use.
+
+        The camera is always released when the loop ends or a callback fails.
+        PCControl must separately be resumed locally before cursor actions can occur.
+        """
+        if not self.enabled:
+            raise CameraUnavailable("Gesture tracking is disabled; call enable() explicitly first.")
+        if not 0.1 <= duration_seconds <= 600:
+            raise ValueError("duration_seconds must be between 0.1 and 600 seconds")
+        if not 1 <= max_frames <= 10000:
+            raise ValueError("max_frames must be between 1 and 10000")
+        if not 0 <= frame_interval <= 1:
+            raise ValueError("frame_interval must be between 0 and 1 seconds")
+        self.start()
+        deadline = time.monotonic() + duration_seconds
+        processed = 0
+        last_result: dict[str, Any] | None = None
+        try:
+            while processed < max_frames and time.monotonic() < deadline:
+                last_result = self.process_frame(self.read_frame())
+                processed += 1
+                if on_update is not None:
+                    on_update(dict(last_result))
+                if frame_interval:
+                    time.sleep(frame_interval)
+        finally:
+            self.stop()
+        return {"frames_processed": processed, "last_result": last_result,
+                "status": "stopped", "camera_released": self._capture is None}
 
     def analyze_scene(self, client: Any, model: str, *, frame: Any | None = None,
                       prompt: str = "Describe la escena y los objetos visibles de forma concisa.") -> str:

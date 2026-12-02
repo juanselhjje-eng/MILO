@@ -100,3 +100,25 @@ def test_scene_keyframe_uses_mocked_gemini(monkeypatch):
         frame=np.zeros((20, 20, 3), dtype=np.uint8), prompt="Describe")
     assert answer == "desk"
     assert models.request["contents"][1].inline_data.mime_type == "image/jpeg"
+
+
+def test_realtime_tracking_requires_opt_in_and_releases_camera(monkeypatch):
+    _, devices = backends(monkeypatch)
+    mp = sys.modules["mediapipe"]
+
+    class ActiveTracker:
+        def process(self, frame):
+            return SimpleNamespace(multi_hand_landmarks=[])
+        def close(self):
+            pass
+
+    mp.solutions.hands.Hands = lambda **kwargs: ActiveTracker()
+    camera = CameraGestures()
+    with pytest.raises(CameraUnavailable, match="disabled"):
+        camera.run_realtime(duration_seconds=1, max_frames=1)
+    camera.enable()
+    result = camera.run_realtime(duration_seconds=1, max_frames=1, frame_interval=0)
+    assert result["frames_processed"] == 1
+    assert result["camera_released"] is True
+    assert devices[0].released
+    assert camera.enabled is False
