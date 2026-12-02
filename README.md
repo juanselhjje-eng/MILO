@@ -88,3 +88,30 @@ El modelo predeterminado es `gemini-3.8-flash`, listado por Google con nivel gra
 de entrada y salida para solicitudes estándar y diseñado para agentes autónomos.
 Las cuotas y la disponibilidad dependen de región y cuenta; revisa la
 [tabla oficial de precios](https://ai.google.dev/gemini-api/docs/pricing).
+
+
+## Equipo de subagentes
+
+MILO incluye un orquestador principal y cuatro especialistas:
+
+- **Investigador**: síntesis, búsqueda técnica y documentación.
+- **Desarrollador**: arquitectura, revisión de código, Git/GitHub y depuración.
+- **Operador de PC**: Linux/Ubuntu, terminal, archivos y automatización local.
+- **Gestor Diario**: estudio, correos, agenda y tareas personales.
+
+El orquestador realiza una llamada de planificación, valida el plan contra una lista
+cerrada de agentes y un máximo configurable, ejecuta subtareas en secuencia por defecto
+(o en paralelo si se construye con `parallel=True`) y realiza una llamada final de síntesis.
+Las tareas duplicadas, agentes desconocidos y subtareas vacías o excesivamente largas se
+descartan. Los especialistas no reciben una referencia al orquestador, por lo que no
+pueden iniciar delegaciones recursivas.
+
+Cada especialista comparte el cliente `google-genai` de MILO, tiene acceso de solo
+lectura a proyectos, preferencias e historial, y carga únicamente las skills que coinciden
+con su especialidad. Los scripts externos siguen sujetos al mismo callback de aprobación
+de MILO. Sin aprobador, no se ejecutan. Los subagentes no escriben directamente en la
+memoria: el orquestador guarda una sola interacción de usuario y una respuesta consolidada.
+
+En la consola, usa `/agents` para consultar estado, ejecuciones, llamadas Gemini,
+última subtarea, skills relevantes y errores por especialista.
+

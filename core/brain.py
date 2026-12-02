@@ -89,12 +89,24 @@ class Brain:
             ))
         return contents
 
-    def _generate(self, contents: list[types.Content], system_instruction: str) -> Any:
-        config = types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            temperature=0.6,
-            tools=self.skills_loader.gemini_tools(self.skills) or None,
-        )
+    def _generate(
+        self,
+        contents: list[types.Content],
+        system_instruction: str,
+        *,
+        skills: list[Skill] | None = None,
+        use_tools: bool = True,
+        response_mime_type: str | None = None,
+    ) -> Any:
+        selected_skills = self.skills if skills is None else skills
+        config_options: dict[str, Any] = {
+            "system_instruction": system_instruction,
+            "temperature": 0.6,
+            "tools": self.skills_loader.gemini_tools(selected_skills) if use_tools else None,
+        }
+        if response_mime_type:
+            config_options["response_mime_type"] = response_mime_type
+        config = types.GenerateContentConfig(**config_options)
         try:
             return self.client.models.generate_content(
                 model=self.model,
@@ -122,25 +134,61 @@ class Brain:
                 ) from exc
             raise
 
-    def _run_skill_call(self, function_call: Any) -> dict[str, Any]:
-        name = str(getattr(function_call, "name", "") or "")
-        raw_args = getattr(function_call, "args", None) or {}
-        if not name:
-            return {"error": "Gemini devolvió una llamada de herramienta sin nombre."}
-        if not isinstance(raw_args, dict):
+    def generate_with_context(
+        self,
+        contents: list[types.Content],
+        system_instruction: str,
+        *,
+        skills: list[Skill] | None = None,
+        use_tools: bool = True,
+        response_mime_type: str | None = None,
+    ) -> Any:
+        """Generate one Gemini response with caller-selected skills and tool policy."""
+        return self._generate(
+            contents,
+            system_instruction,
+            skills=skills,
+            use_tools=use_tools,
+            response_mime_type=response_mime_type,
+        )
+
+    def execute_approved_skill(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        skills: list[Skill] | None = None,
+    ) -> dict[str, Any]:
+        """Execute only a declared skill after the same approval callback used by MILO."""
+        available = self.skills if skills is None else skills
+        declared = next(
+            (skill for skill in available if skill.tool and skill.tool["name"] == name),
+            None,
+        )
+        if declared is None:
+            return {"error": f"La herramienta '{name}' no está permitida para este agente."}
+        if not isinstance(arguments, dict):
             return {"error": "Los argumentos de la herramienta no tienen formato JSON válido."}
         if self.tool_approval is None:
             return {"error": "Ejecución no autorizada: no hay un aprobador interactivo configurado."}
         try:
-            approved = self.tool_approval(name, raw_args)
+            approved = self.tool_approval(name, arguments)
         except Exception as exc:
             return {"error": f"No se pudo solicitar autorización: {type(exc).__name__}."}
         if not approved:
             return {"error": "El usuario rechazó o canceló la ejecución de esta skill."}
         try:
-            return {"result": self.skills_loader.execute_tool(name, raw_args, self.skills)}
+            return {
+                "result": self.skills_loader.execute_tool(name, arguments, available)
+            }
         except Exception as exc:
             return {"error": f"{type(exc).__name__}: {str(exc)[:1000]}"}
+
+    def _run_skill_call(self, function_call: Any) -> dict[str, Any]:
+        name = str(getattr(function_call, "name", "") or "")
+        raw_args = getattr(function_call, "args", None) or {}
+        if not name:
+            return {"error": "Gemini devolvió una llamada de herramienta sin nombre."}
+        return self.execute_approved_skill(name, raw_args, self.skills)
 
     @staticmethod
     def _model_content(response: Any, function_calls: list[Any]) -> types.Content:

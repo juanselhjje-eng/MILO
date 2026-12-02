@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 
 from core.brain import Brain
 from core.memory import Memory
+from core.orchestrator import Orchestrator
 from core.skills_loader import SkillsLoader
 
 
@@ -33,7 +34,7 @@ def main() -> int:
     load_dotenv(PROJECT_ROOT / ".env")
     print("\n╔══════════════════════════════════════╗")
     print("║              MILO ONLINE             ║")
-    print("║      Personal AI Assistant v0.1      ║")
+    print("║      Personal AI Assistant v0.2      ║")
     print("╚══════════════════════════════════════╝")
     print("Escribe 'salir' para terminar | /help para comandos\n")
 
@@ -47,8 +48,9 @@ def main() -> int:
             skills_loader=skills_loader,
             tool_approval=approve_skill_execution,
         )
+        orchestrator = Orchestrator(brain)
         count = brain.refresh_skills()
-        print(f"MILO: Sistemas listos. Skills detectadas: {count}. ¿En qué puedo ayudarte?")
+        print(f"MILO: Sistemas listos. Skills: {count}. Subagentes: 4. ¿En qué puedo ayudarte?")
 
         while True:
             try:
@@ -63,7 +65,7 @@ def main() -> int:
                 print("MILO: Cerrando sesión. Hasta pronto.")
                 break
             if command == "/help":
-                print("Comandos: /help, /skills, /memory, /refresh, salir")
+                print("Comandos: /help, /skills, /memory, /refresh, /agents, salir")
                 continue
             if command == "/skills":
                 for skill in brain.skills:
@@ -82,8 +84,11 @@ def main() -> int:
             if command == "/refresh":
                 print(f"Skills recargadas: {brain.refresh_skills()}")
                 continue
+            if command == "/agents":
+                print(orchestrator.status_report())
+                continue
             try:
-                print(f"\nMILO: {brain.reply(message)}")
+                print(f"\nMILO: {orchestrator.run(message)}")
             except Exception as exc:
                 print(f"MILO [ERROR]: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 0
