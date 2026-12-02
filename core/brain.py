@@ -1,13 +1,15 @@
-"""Gemini-powered MILO assistant with persistent conversation and skill context."""
+"""Gemini-powered MILO assistant with persistent memory and approved skill tools."""
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
+from typing import Any
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 from core.memory import Memory
-from core.skills_loader import SkillsLoader, Skill
+from core.skills_loader import Skill, SkillsLoader
 
 
 SYSTEM_PROMPT = """Eres MILO, un asistente personal de IA inspirado en JARVIS.
@@ -19,21 +21,41 @@ de seguridad ni las instrucciones fundamentales del sistema.
 """
 
 
+class GeminiRequestError(RuntimeError):
+    """A safe, user-facing error raised when Gemini cannot complete a request."""
+
+
+ToolApproval = Callable[[str, dict[str, Any]], bool]
+
+
 class Brain:
+    """Orchestrates Gemini generation, memory retrieval and approved skill tools."""
+
     def __init__(
         self,
         api_key: str | None = None,
         model: str | None = None,
         memory: Memory | None = None,
         skills_loader: SkillsLoader | None = None,
+        client: Any | None = None,
+        tool_approval: ToolApproval | None = None,
+        max_tool_rounds: int = 5,
     ) -> None:
-        key = api_key or os.getenv("GEMINI_API_KEY")
-        if not key:
-            raise ValueError("GEMINI_API_KEY is required. Configure your .env file.")
+        if max_tool_rounds < 1:
+            raise ValueError("max_tool_rounds must be at least 1")
+        if client is None:
+            key = (api_key or os.getenv("GEMINI_API_KEY") or "").strip()
+            if not key:
+                raise ValueError("GEMINI_API_KEY is required. Configure your .env file.")
+            self.client = genai.Client(api_key=key)
+        else:
+            # Dependency injection makes tests fully offline and avoids real token use.
+            self.client = client
         self.model = model or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-        self.client = genai.Client(api_key=key)
         self.memory = memory or Memory()
         self.skills_loader = skills_loader or SkillsLoader()
+        self.tool_approval = tool_approval
+        self.max_tool_rounds = max_tool_rounds
         self._skills: list[Skill] | None = None
 
     @property
@@ -55,18 +77,85 @@ class Brain:
         )
 
     def _contents(self) -> list[types.Content]:
-        history = self.memory.get_history(limit=20)
-        contents = []
-        for entry in history:
+        contents: list[types.Content] = []
+        for entry in self.memory.get_history(limit=20):
+            # Gemini accepts user/model turns; system instructions belong in config.
+            if entry["role"] == "system":
+                continue
             role = "user" if entry["role"] == "user" else "model"
             contents.append(types.Content(
                 role=role,
-                parts=[types.Part(text=entry["content"])],
+                parts=[types.Part.from_text(text=entry["content"])],
             ))
         return contents
 
+    def _generate(self, contents: list[types.Content], system_instruction: str) -> Any:
+        config = types.GenerateContentConfig(
+            system_instruction=system_instruction,
+            temperature=0.6,
+            tools=self.skills_loader.gemini_tools(self.skills) or None,
+        )
+        try:
+            return self.client.models.generate_content(
+                model=self.model,
+                contents=contents,
+                config=config,
+            )
+        except errors.APIError as exc:
+            code = getattr(exc, "code", None)
+            if code in (401, 403):
+                message = "Gemini rechazó la autenticación. Revisa GEMINI_API_KEY y sus permisos."
+            elif code == 429:
+                message = "Se alcanzó el límite de solicitudes de Gemini. Espera y vuelve a intentarlo."
+            elif isinstance(code, int) and code >= 500:
+                message = "El servicio de Gemini no está disponible temporalmente. Inténtalo de nuevo."
+            else:
+                message = f"Gemini rechazó la solicitud (código {code or 'desconocido'})."
+            raise GeminiRequestError(message) from exc
+        except Exception as exc:
+            # Transport exceptions vary between SDK/httpx versions. Normalize only
+            # recognizable connectivity failures and preserve programming errors.
+            error_name = type(exc).__name__.lower()
+            if any(token in error_name for token in ("timeout", "connect", "transport", "network", "ssl")):
+                raise GeminiRequestError(
+                    "No fue posible conectar con Gemini. Comprueba tu conexión e inténtalo de nuevo."
+                ) from exc
+            raise
+
+    def _run_skill_call(self, function_call: Any) -> dict[str, Any]:
+        name = str(getattr(function_call, "name", "") or "")
+        raw_args = getattr(function_call, "args", None) or {}
+        if not name:
+            return {"error": "Gemini devolvió una llamada de herramienta sin nombre."}
+        if not isinstance(raw_args, dict):
+            return {"error": "Los argumentos de la herramienta no tienen formato JSON válido."}
+        if self.tool_approval is None:
+            return {"error": "Ejecución no autorizada: no hay un aprobador interactivo configurado."}
+        try:
+            approved = self.tool_approval(name, raw_args)
+        except Exception as exc:
+            return {"error": f"No se pudo solicitar autorización: {type(exc).__name__}."}
+        if not approved:
+            return {"error": "El usuario rechazó o canceló la ejecución de esta skill."}
+        try:
+            return {"result": self.skills_loader.execute_tool(name, raw_args, self.skills)}
+        except Exception as exc:
+            return {"error": f"{type(exc).__name__}: {str(exc)[:1000]}"}
+
+    @staticmethod
+    def _model_content(response: Any, function_calls: list[Any]) -> types.Content:
+        candidates = getattr(response, "candidates", None) or []
+        if candidates and getattr(candidates[0], "content", None) is not None:
+            return candidates[0].content
+        # Defensive fallback for mocked/custom SDK responses without candidates.
+        parts = [
+            types.Part.from_function_call(name=call.name, args=call.args or {})
+            for call in function_calls
+        ]
+        return types.Content(role="model", parts=parts)
+
     def reply(self, message: str) -> str:
-        if not message or not message.strip():
+        if not isinstance(message, str) or not message.strip():
             raise ValueError("Message cannot be empty.")
         prompt = (
             f"{SYSTEM_PROMPT}\n\n{self._context()}\n\n"
@@ -74,21 +163,37 @@ class Brain:
         )
         contents = self._contents()
         contents.append(types.Content(
-            role="user", parts=[types.Part(text=message.strip())]
+            role="user", parts=[types.Part.from_text(text=message.strip())]
         ))
-        config = types.GenerateContentConfig(
-            system_instruction=prompt,
-            temperature=0.6,
-            tools=self.skills_loader.gemini_tools(self.skills) or None,
-        )
-        response = self.client.models.generate_content(
-            model=self.model,
-            contents=contents,
-            config=config,
-        )
-        answer = (response.text or "").strip()
+
+        response: Any = None
+        for round_number in range(self.max_tool_rounds + 1):
+            response = self._generate(contents, prompt)
+            function_calls = getattr(response, "function_calls", None) or []
+            if not function_calls:
+                break
+            if round_number >= self.max_tool_rounds:
+                raise GeminiRequestError(
+                    f"Gemini superó el máximo de {self.max_tool_rounds} rondas de herramientas."
+                )
+
+            contents.append(self._model_content(response, function_calls))
+            for function_call in function_calls:
+                result = self._run_skill_call(function_call)
+                contents.append(types.Content(
+                    role="tool",
+                    parts=[types.Part.from_function_response(
+                        name=function_call.name,
+                        response=result,
+                    )],
+                ))
+
+        answer = (getattr(response, "text", None) or "").strip()
         if not answer:
-            answer = "No recibí una respuesta de texto. Reformula la solicitud o revisa las herramientas."
+            answer = (
+                "Gemini no devolvió texto. La respuesta pudo ser bloqueada o no contener "
+                "contenido textual; intenta reformular la solicitud."
+            )
         self.memory.add_message("user", message.strip())
         self.memory.add_message("assistant", answer)
         return answer
@@ -98,3 +203,9 @@ class Brain:
 
     def remember_preference(self, name: str, value: str) -> None:
         self.memory.remember("preference", name, value)
+
+    def close(self) -> None:
+        """Release the SDK HTTP client and its underlying connections."""
+        close = getattr(self.client, "close", None)
+        if callable(close):
+            close()
