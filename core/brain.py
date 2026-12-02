@@ -109,12 +109,16 @@ class Brain:
         skills: list[Skill] | None = None,
         use_tools: bool = True,
         response_mime_type: str | None = None,
+        extra_tools: list[dict[str, Any]] | None = None,
     ) -> Any:
         selected_skills = self.skills if skills is None else skills
+        tool_definitions = self.skills_loader.gemini_tools(selected_skills) if use_tools else []
+        if extra_tools:
+            tool_definitions.extend(extra_tools)
         config_options: dict[str, Any] = {
             "system_instruction": system_instruction,
             "temperature": 0.6,
-            "tools": self.skills_loader.gemini_tools(selected_skills) if use_tools else None,
+            "tools": tool_definitions or None,
         }
         if response_mime_type:
             config_options["response_mime_type"] = response_mime_type
@@ -154,14 +158,16 @@ class Brain:
         skills: list[Skill] | None = None,
         use_tools: bool = True,
         response_mime_type: str | None = None,
+        extra_tools: list[dict[str, Any]] | None = None,
     ) -> Any:
-        """Generate one Gemini response with caller-selected skills and tool policy."""
+        """Generate one Gemini response with caller-selected skills and native tools."""
         return self._generate(
             contents,
             system_instruction,
             skills=skills,
             use_tools=use_tools,
             response_mime_type=response_mime_type,
+            extra_tools=extra_tools,
         )
 
     def execute_approved_skill(

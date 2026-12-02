@@ -19,8 +19,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 
 def approve_skill_execution(name: str, arguments: dict[str, Any]) -> bool:
     """Require a visible, per-call confirmation before running external code."""
-    print("\nMILO solicita ejecutar una skill externa:")
-    print(f"  Herramienta: {name}")
+    print("\nMILO solicita autorización para una herramienta o acción local:")
+    print(f"  Acción: {name}")
     print(f"  Argumentos: {json.dumps(arguments, ensure_ascii=False, indent=2)}")
     try:
         decision = input("¿Autorizar esta ejecución? [y/N]: ").strip().lower()
@@ -40,6 +40,7 @@ def main() -> int:
 
     memory: Memory | None = None
     brain: Brain | None = None
+    orchestrator: Orchestrator | None = None
     try:
         memory = Memory()
         skills_loader = SkillsLoader()
@@ -65,7 +66,7 @@ def main() -> int:
                 print("MILO: Cerrando sesión. Hasta pronto.")
                 break
             if command == "/help":
-                print("Comandos: /help, /skills, /memory, /refresh, /agents, salir")
+                print("Comandos: /help, /skills, /memory, /refresh, /agents, /vision, /pc-status, /pc-resume, /pc-pause, salir")
                 continue
             if command == "/skills":
                 for skill in brain.skills:
@@ -87,6 +88,26 @@ def main() -> int:
             if command == "/agents":
                 print(orchestrator.status_report())
                 continue
+            if command == "/vision":
+                sysadmin = orchestrator.agents["sysadmin"]
+                diagnostics = {
+                    "screen": sysadmin.screen_vision.status(),
+                    "camera": sysadmin.camera_gestures.status(probe_camera=True),
+                }
+                print(json.dumps(diagnostics, ensure_ascii=False, indent=2))
+                continue
+            if command == "/pc-status":
+                sysadmin = orchestrator.agents["sysadmin"]
+                print(json.dumps(sysadmin.pc_control.status(), ensure_ascii=False, indent=2))
+                continue
+            if command == "/pc-resume":
+                orchestrator.agents["sysadmin"].pc_control.resume()
+                print("MILO: Control local reanudado. Los clics y hotkeys siguen sujetos a aprobación.")
+                continue
+            if command == "/pc-pause":
+                orchestrator.agents["sysadmin"].pc_control.emergency_stop()
+                print("MILO: Kill-switch activado. El control local está pausado.")
+                continue
             try:
                 print(f"\nMILO: {orchestrator.run(message)}")
             except Exception as exc:
@@ -96,6 +117,9 @@ def main() -> int:
         print(f"[ERROR DE CONFIGURACIÓN]: {exc}", file=sys.stderr)
         return 1
     finally:
+        if orchestrator is not None and "sysadmin" in orchestrator.agents:
+            orchestrator.agents["sysadmin"].camera_gestures.stop()
+            orchestrator.agents["sysadmin"].pc_control.pause()
         if brain is not None:
             brain.close()
         if memory is not None:
