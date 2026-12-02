@@ -4,27 +4,59 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 class Memory:
-    """Small SQLite memory store. Each operation uses its own connection."""
+    """Lightweight SQLite store with explicit connection cleanup."""
 
     def __init__(self, db_path: str | Path | None = None) -> None:
-        configured = db_path or os.getenv("MILO_DB_PATH", "data/milo.sqlite3")
+        configured = str(db_path if db_path is not None else os.getenv(
+            "MILO_DB_PATH", "data/milo.sqlite3"
+        ))
         self.db_path = Path(configured).expanduser()
-        if str(self.db_path) != ":memory:":
-            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._use_uri = configured == ":memory:"
+        self._keeper: sqlite3.Connection | None = None
+
+        if self._use_uri:
+            # A named shared in-memory database survives between per-operation
+            # connections while the keeper connection remains open.
+            self._database = f"file:milo_{uuid.uuid4().hex}?mode=memory&cache=shared"
+            self._keeper = sqlite3.connect(self._database, uri=True, timeout=10)
+        else:
+            path = self.db_path
+            if not path.is_absolute():
+                path = PROJECT_ROOT / path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.db_path = path
+            self._database = str(path)
+
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(str(self.db_path), timeout=10)
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        connection = sqlite3.connect(
+            self._database, timeout=10, uri=self._use_uri
+        )
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA journal_mode = WAL")
-        return connection
+        try:
+            connection.execute("PRAGMA foreign_keys = ON")
+            if not self._use_uri:
+                connection.execute("PRAGMA journal_mode = WAL")
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def _initialize(self) -> None:
         with self._connect() as db:
@@ -53,7 +85,7 @@ class Memory:
     def add_message(self, role: str, content: str) -> int:
         if role not in {"user", "assistant", "system"}:
             raise ValueError("role must be user, assistant or system")
-        if not content.strip():
+        if not isinstance(content, str) or not content.strip():
             raise ValueError("content cannot be empty")
         with self._connect() as db:
             cursor = db.execute(
@@ -63,8 +95,8 @@ class Memory:
             return int(cursor.lastrowid)
 
     def get_history(self, limit: int = 20) -> list[dict[str, str]]:
-        if limit < 1:
-            raise ValueError("limit must be positive")
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise ValueError("limit must be a positive integer")
         with self._connect() as db:
             rows = db.execute(
                 "SELECT role, content FROM messages ORDER BY id DESC LIMIT ?", (limit,)
@@ -74,7 +106,7 @@ class Memory:
     def remember(self, category: str, key: str, value: Any) -> None:
         if category not in {"project", "preference", "fact"}:
             raise ValueError("category must be project, preference or fact")
-        if not key.strip():
+        if not isinstance(key, str) or not key.strip():
             raise ValueError("key cannot be empty")
         serialized = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
         with self._connect() as db:
@@ -86,6 +118,8 @@ class Memory:
             """, (category, key.strip(), serialized, self._now()))
 
     def recall(self, category: str | None = None) -> list[dict[str, str]]:
+        if category is not None and category not in {"project", "preference", "fact"}:
+            raise ValueError("Unknown memory category")
         with self._connect() as db:
             if category:
                 rows = db.execute(
@@ -99,6 +133,8 @@ class Memory:
         return [dict(row) for row in rows]
 
     def forget(self, category: str, key: str) -> bool:
+        if category not in {"project", "preference", "fact"}:
+            raise ValueError("Unknown memory category")
         with self._connect() as db:
             cursor = db.execute(
                 "DELETE FROM memories WHERE category=? AND key=?", (category, key)
@@ -109,3 +145,9 @@ class Memory:
         with self._connect() as db:
             cursor = db.execute("DELETE FROM messages")
             return cursor.rowcount
+
+    def close(self) -> None:
+        """Close the keeper connection used by shared in-memory databases."""
+        if self._keeper is not None:
+            self._keeper.close()
+            self._keeper = None
